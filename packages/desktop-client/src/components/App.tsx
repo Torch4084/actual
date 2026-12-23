@@ -35,6 +35,10 @@ import {
   useTheme,
 } from '#style';
 import { signOut } from '#users/usersSlice';
+import {
+  beginOpeningBudget,
+  clearBudgetOpenAttempts,
+} from '#util/budgetOpenAttempts';
 import { ExposeNavigate } from '#util/router-tools';
 
 import { AppBackground } from './AppBackground';
@@ -108,25 +112,53 @@ function AppInner() {
       );
       const budgetId = await send('get-last-opened-backup');
       if (budgetId) {
-        await dispatch(loadBudget({ id: budgetId }));
+        // Opening a budget that is too large for this device can kill the
+        // app before it shows an error, and the next start opens it again:
+        // give up after a few tries and let the budget list show instead
+        if (beginOpeningBudget(budgetId).shouldOpen) {
+          await dispatch(loadBudget({ id: budgetId }));
 
-        // Check to see if this file has been remotely deleted (but
-        // don't block on this in case they are offline or something)
-        dispatch(
-          setAppState({
-            loadingText: t('Retrieving remote files...'),
-          }),
-        );
+          // Check to see if this file has been remotely deleted (but
+          // don't block on this in case they are offline or something)
+          dispatch(
+            setAppState({
+              loadingText: t('Retrieving remote files...'),
+            }),
+          );
 
-        const files = await send('get-remote-files');
-        if (files) {
-          const remoteFile = files.find(f => f.fileId === cloudFileId);
-          if (remoteFile && remoteFile.deleted) {
-            void dispatch(closeBudget());
+          const files = await send('get-remote-files');
+          if (files) {
+            const remoteFile = files.find(f => f.fileId === cloudFileId);
+            if (remoteFile && remoteFile.deleted) {
+              void dispatch(closeBudget());
+            }
           }
-        }
 
-        await maybeUpdate();
+          await maybeUpdate();
+        } else {
+          dispatch(
+            addNotification({
+              notification: {
+                id: 'last-budget-did-not-open',
+                type: 'warning',
+                title: t('The last budget could not be opened'),
+                message: t(
+                  'Opening it closed the app several times in a row, which can happen when a budget is too large for the memory this device has. Try again, or open another budget from the list.',
+                ),
+                sticky: true,
+                button: {
+                  title: t('Try again'),
+                  action: () => {
+                    clearBudgetOpenAttempts();
+                    if (beginOpeningBudget(budgetId).shouldOpen) {
+                      void dispatch(loadBudget({ id: budgetId }));
+                    }
+                  },
+                },
+              },
+            }),
+          );
+        }
       }
     }
 

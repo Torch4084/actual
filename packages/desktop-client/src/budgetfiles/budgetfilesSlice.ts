@@ -18,6 +18,7 @@ import {
 import { loadGlobalPrefs, loadPrefs } from '#prefs/prefsSlice';
 import { createAppAsyncThunk } from '#redux';
 import { signOut } from '#users/usersSlice';
+import { clearBudgetOpenAttempts } from '#util/budgetOpenAttempts';
 import {
   getCreateKeyError,
   getDownloadError,
@@ -86,6 +87,10 @@ export const loadBudget = createAppAsyncThunk(
       budgetName,
       canKeepPreviousStorage = null,
     } = await send('load-budget', { id, ...options });
+
+    // The open finished, so it is not a startup crash to guard against; a
+    // crash leaves the record behind for the next start to count
+    clearBudgetOpenAttempts();
 
     if (error) {
       // By the name the user knows the budget by, where the backend got
